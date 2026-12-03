@@ -1,0 +1,7 @@
+{
+  "event_id": "evt-test-001",
+  "type": "order.status_changed",
+  "order_id": "SUP-1796261011234-5046",
+  "status": "dispatched",
+  "timestamp": "2026-12-03T09:00:00Z"
+}
