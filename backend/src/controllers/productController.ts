@@ -7,12 +7,12 @@ export async function uploadCatalogue(req: Request, res: Response) {
   if (!req.file) {
     return res.status(400).json({
       success: false,
-      message: "Please upload a CSV file using the 'file' field.",
+      message: "Please upload an XLSX or CSV file using the 'file' field.",
     });
   }
 
   try {
-    const report = await importCatalogue(req.file.path);
+    const report = await importCatalogue(req.file.path, req.file.originalname);
 
     return res.json({
       success: true,

@@ -1,5 +1,7 @@
 import fs from "node:fs";
+import path from "node:path";
 import csv from "csv-parser";
+import ExcelJS from "exceljs";
 import Product from "../models/Product.js";
 
 interface CatalogueRow {
@@ -11,6 +13,21 @@ interface CatalogueRow {
   price_ex_gst?: string;
   stock?: string;
 }
+
+interface ParsedCatalogueRow {
+  lineNumber: number;
+  row: CatalogueRow;
+}
+
+const CATALOGUE_COLUMNS: ReadonlySet<keyof CatalogueRow> = new Set([
+  "supplier_sku",
+  "name",
+  "category",
+  "brand",
+  "uom",
+  "price_ex_gst",
+  "stock",
+]);
 
 interface SkippedRow {
   row: number;
@@ -56,8 +73,102 @@ function validateRow(row: CatalogueRow): string | null {
   return null;
 }
 
+function isXlsxFile(filePath: string, originalName?: string): boolean {
+  return path.extname(originalName ?? filePath).toLowerCase() === ".xlsx";
+}
+
+function cellValueToString(
+  value: ExcelJS.CellValue,
+  fallbackText = ""
+): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (value instanceof Date) return value.toISOString();
+
+  if (typeof value === "object") {
+    if ("richText" in value && Array.isArray(value.richText)) {
+      return value.richText.map((part) => part.text).join("");
+    }
+    if ("result" in value) {
+      return cellValueToString(value.result as ExcelJS.CellValue, fallbackText);
+    }
+    if ("text" in value) {
+      return String(value.text ?? "");
+    }
+  }
+
+  return fallbackText;
+}
+
+function cellToString(cell: ExcelJS.Cell): string {
+  return cellValueToString(cell.value, cell.text ?? "");
+}
+
+async function readXlsxRows(filePath: string): Promise<ParsedCatalogueRow[]> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(filePath);
+
+  const worksheet = workbook.worksheets[0];
+  if (!worksheet) {
+    throw new Error("No worksheet found in XLSX file.");
+  }
+
+  const headerMap = new Map<number, keyof CatalogueRow>();
+  const headerRow = worksheet.getRow(1);
+  headerRow.eachCell((cell, colNumber) => {
+    const header = cellToString(cell).trim() as keyof CatalogueRow;
+    if (CATALOGUE_COLUMNS.has(header)) {
+      headerMap.set(colNumber, header);
+    }
+  });
+
+  const rows: ParsedCatalogueRow[] = [];
+
+  for (let rowNumber = 2; rowNumber <= worksheet.rowCount; rowNumber++) {
+    const excelRow = worksheet.getRow(rowNumber);
+    const row: CatalogueRow = {};
+    let hasValue = false;
+
+    for (const [colNumber, field] of headerMap.entries()) {
+      const value = cellToString(excelRow.getCell(colNumber));
+      if (value.trim() !== "") {
+        hasValue = true;
+      }
+      row[field] = value;
+    }
+
+    if (hasValue) {
+      rows.push({ lineNumber: rowNumber, row });
+    }
+  }
+
+  return rows;
+}
+
+async function readCsvRows(filePath: string): Promise<ParsedCatalogueRow[]> {
+  const rawRows: CatalogueRow[] = [];
+
+  await new Promise<void>((resolve, reject) => {
+    fs.createReadStream(filePath)
+      .on("error", reject)
+      .pipe(csv())
+      .on("data", (row: CatalogueRow) => rawRows.push(row))
+      .on("end", resolve)
+      .on("error", reject);
+  });
+
+  return rawRows.map((row, index) => ({
+    lineNumber: index + 2,
+    row,
+  }));
+}
+
 export async function importCatalogue(
-  filePath: string
+  filePath: string,
+  originalName?: string
 ): Promise<ImportReport> {
   const report: ImportReport = {
     created: 0,
@@ -67,19 +178,11 @@ export async function importCatalogue(
     errors: [],
   };
 
-  const rows: CatalogueRow[] = [];
+  const rows = isXlsxFile(filePath, originalName)
+    ? await readXlsxRows(filePath)
+    : await readCsvRows(filePath);
 
-  await new Promise<void>((resolve, reject) => {
-    fs.createReadStream(filePath)
-      .on("error", reject)
-      .pipe(csv())
-      .on("data", (row: CatalogueRow) => rows.push(row))
-      .on("end", resolve)
-      .on("error", reject);
-  });
-
-  for (const [index, row] of rows.entries()) {
-    const lineNumber = index + 2;
+  for (const { lineNumber, row } of rows) {
     const error = validateRow(row);
 
     if (error) {

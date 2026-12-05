@@ -15,7 +15,7 @@ export default function CatalogueUpload({ onImported }: Props) {
 
   const handleUpload = async () => {
     if (!file) {
-      setMessage("Please select a CSV file.");
+      setMessage("Please select an XLSX or CSV file.");
       return;
     }
 
@@ -46,15 +46,15 @@ export default function CatalogueUpload({ onImported }: Props) {
       <h3 className="mb-2 text-lg font-semibold">Import Supplier Catalogue</h3>
 
       <p className="mb-4 text-sm text-slate-500">
-        Upload a CSV file to create or update supplier products.
+        Upload an XLSX or CSV file to create or update supplier products.
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
         <input
           ref={inputRef}
           type="file"
-          accept=".csv,text/csv"
-          aria-label="Supplier catalogue CSV file"
+          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+          aria-label="Supplier catalogue file"
           disabled={loading}
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null);
@@ -69,7 +69,7 @@ export default function CatalogueUpload({ onImported }: Props) {
           disabled={!file || loading}
           className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
         >
-          {loading ? "Importing..." : "Upload CSV"}
+          {loading ? "Importing..." : "Upload Catalogue"}
         </button>
       </div>
 

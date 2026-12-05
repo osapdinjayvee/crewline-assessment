@@ -25,7 +25,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173`, select `backend/supplier_catalogue.csv`, and choose **Upload CSV**. The dashboard refreshes after import and displays created, updated, and skipped counts, plus a row number, SKU when present, and reason for each skipped record. Uploading the same file again updates matching SKUs without adding duplicate products.
+Open `http://localhost:5173`, select `backend/supplier_catalogue.xlsx`, and choose **Upload Catalogue**. The dashboard refreshes after import and displays created, updated, and skipped counts, plus a row number, SKU when present, and reason for each skipped record. Uploading the same file again updates matching SKUs without adding duplicate products.
 
 ## API
 
@@ -33,7 +33,7 @@ Open `http://localhost:5173`, select `backend/supplier_catalogue.csv`, and choos
 | --- | --- |
 | `GET /api/health` | Returns API health. |
 | `GET /api/products` | Lists imported products. |
-| `POST /api/products/import` | Accepts a multipart CSV in `file` and returns the import report. |
+| `POST /api/products/import` | Accepts a multipart XLSX or CSV file in `file` and returns the import report. |
 | `GET /api/orders` | Lists recent orders and their status. |
 | `POST /api/orders` | Accepts `{ "sku": "BLS-1001", "qty": 2 }` and requires the `Idempotency-Key` header. Reusing a key with the same normalized SKU and quantity returns the existing order. A conflicting request returns HTTP 409. |
 | `POST /api/webhooks/supplier` | Accepts an `order.status_changed` event with `event_id`, `order_id`, `status`, and `timestamp`. `order_id` is the supplier order ID. Send a hex HMAC-SHA256 signature of the exact body bytes in `X-Brightline-Signature`. Repeated event IDs receive HTTP 200 without another status update. |
@@ -42,7 +42,7 @@ Open `http://localhost:5173`, select `backend/supplier_catalogue.csv`, and choos
 
 - Express routes handle HTTP and delegate to catalogue and order services. MongoDB unique indexes enforce uniqueness for product SKU, order idempotency key, and webhook event ID.
 - The mock supplier simulates a 30% failure rate. The API checks imported stock and attempts the mock submission up to three times. Imported stock is a snapshot and does not reserve supplier inventory.
-- The dashboard refreshes on demand and after a successful CSV upload. Webhook updates become visible on the next dashboard refresh.
+- The dashboard refreshes on demand and after a successful catalogue upload. Webhook updates become visible on the next dashboard refresh.
 - Webhook event registration and order updates are separate writes. A process or database failure between them can require manual reconciliation. The demo also applies statuses in arrival order. A production integration would need atomic event application and the supplier's event ordering rules.
 
 ## With more time
@@ -62,7 +62,16 @@ npm --prefix frontend run build
 npm --prefix frontend run lint
 ```
 
-The first test run checks HMAC verification. Setting `TEST_MONGODB_URI` also runs HTTP integration tests for CSV reimport, conflicting idempotency keys, and duplicate webhooks. These tests use a randomly named database, drop it on completion, and stub the mock supplier response for repeatability.
+The first test run checks HMAC verification and `.xlsx` catalogue import against `backend/supplier_catalogue.xlsx`. Setting `TEST_MONGODB_URI` also runs HTTP integration tests for CSV and XLSX reimport, conflicting idempotency keys, and duplicate webhooks. These tests use a randomly named database, drop it on completion, and stub the mock supplier response for repeatability.
+
+## B1 update note
+
+After receiving the supplied `supplier_catalogue.xlsx` file, only the B1 catalogue import task was updated:
+
+- Replaced the temporary hand-transcribed CSV files with the supplied `backend/supplier_catalogue.xlsx`.
+- Updated B1 (`catalogueService`, `productRoutes`, `productController`, and `CatalogueUpload`) to parse `.xlsx` workbooks with `exceljs` while retaining `.csv` support, handling the supplied file's whitespace-padded SKU (`BLS-1004`), lowercase SKU (`bls-1009`), duplicate SKU (`BLS-1002`), formatted price (`1,249.00`), zero stock (`BLS-1003`), and invalid rows (`POA` price, missing SKU, negative stock, missing stock).
+- Added automated tests against `backend/supplier_catalogue.xlsx`.
+- Left the rest of the submission unchanged.
 
 ## Part A and AI use
 

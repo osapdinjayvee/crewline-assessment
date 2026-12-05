@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import path from "node:path";
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -49,6 +50,28 @@ describe.skipIf(!uri)("Assessment API with MongoDB", () => {
     const second = await upload().expect(200);
     expect(second.body.report).toMatchObject({ created: 0, updated: 1, skipped: 1 });
     expect(await Product.countDocuments({ sku: { $in: ["CSV-001", "CSV-002"] } })).toBe(1);
+  });
+
+  it("imports supplier_catalogue.xlsx, reports skipped rows, and updates without duplicates on reimport", async () => {
+    const xlsxPath = path.resolve(__dirname, "../supplier_catalogue.xlsx");
+    const upload = () => request(app).post("/api/products/import").attach("file", xlsxPath);
+
+    const first = await upload().expect(200);
+    expect(first.body.report).toMatchObject({
+      created: 9,
+      updated: 1,
+      skipped: 4,
+      errors: [
+        { row: 7, sku: "BLS-1006", reason: "Invalid price" },
+        { row: 9, sku: null, reason: "Missing SKU" },
+        { row: 11, sku: "BLS-1008", reason: "Invalid stock" },
+        { row: 13, sku: "BLS-1010", reason: "Missing stock" },
+      ],
+    });
+
+    const second = await upload().expect(200);
+    expect(second.body.report).toMatchObject({ created: 0, updated: 10, skipped: 4 });
+    expect(await Product.countDocuments({ sku: /^BLS-10(0[1-9]|1[0-2])$/ })).toBe(9);
   });
 
   it("replays the original order and rejects a different quantity with the same key", async () => {
